@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<title>Lichtgarten</title>
+<meta name="claude:search" content="Lichtgarten is a puzzle game for phones. The player taps mirrors and half-glass panes in a garden bed to steer coloured light beams onto flowers, and each flower blooms when it gets exactly the colours of its petals. 30 levels plus a new daily puzzle with a streak, hints and undo. Illustrated deep green garden. Also: Spiegelrätsel, Lichträtsel, laser mirror puzzle, brain teaser.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Figtree:wght@500;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#174534;--leaf:#23614a;--ink:#fbf6df;--soil:#38243a;--y:#ffd23f;--p:#ff6f91;--b:#58c4ff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 Figtree,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#leaves{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+main{min-height:100%;width:min(460px,100%,calc(100vh - 170px));min-width:min(340px,100%);margin:auto;padding:12px 16px 16px;display:flex;flex-direction:column;justify-content:center;gap:8px}
+header,nav,#ctl{display:flex;gap:8px;align-items:center;justify-content:space-between}
+h1{font:700 34px/1.05 Fraunces,Georgia,serif;margin:0}
+button{font:inherit;font-weight:700;color:var(--ink);background:#0f3326;border:0;border-radius:22px;min-height:44px;min-width:44px;padding:4px 14px;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.45}
+button[aria-pressed=true]{background:var(--ink);color:#17382c}
+button:focus-visible,g:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+header div{display:flex;gap:4px}
+nav b{flex:1;text-align:center}
+svg#s{display:block;width:100%;touch-action:manipulation}
+#msg{margin:0;min-height:45px;text-align:center;text-wrap:balance}
+#ctl button{flex:1}
+#next{background:var(--y)!important;color:#3a2600}
+.t{cursor:pointer}.t .r{transition:transform .18s ease-out}
+.pet{transform:scale(.62);opacity:.85;transition:transform .45s cubic-bezier(.3,1.6,.5,1),opacity .3s}
+.on .pet{transform:scale(1);opacity:1}
+.halo{opacity:0;transition:opacity .4s}.on .halo{opacity:.3}
+.win .on .pet{animation:sway 2.4s ease-in-out infinite alternate}
+@keyframes sway{from{transform:scale(1) rotate(-7deg)}to{transform:scale(1.08) rotate(7deg)}}
+.tip .pane{animation:bl .5s 4 alternate}@keyframes bl{to{opacity:.35}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
+</style></head><body>
+<svg id="leaves" aria-hidden="true" preserveAspectRatio="xMidYMid slice" viewBox="0 0 400 700"></svg>
+<main>
+<header><h1>Lichtgarten</h1><div><button id="day">Heute</button><button id="lev">Level</button></div></header>
+<nav><button id="prev" aria-label="Vorheriges Level">‹</button><b id="name"></b><button id="fwd" aria-label="Nächstes Level">›</button></nav>
+<svg id="s" viewBox="-.75 -.75 7.5 8.5" role="group" aria-label="Gartenbeet"></svg>
+<p id="msg" aria-live="polite"></p>
+<div id="ctl"><button id="undo">Zurück</button><button id="tip">Tipp</button><button id="re">Neu</button><button id="snd">Ton an</button><button id="next" hidden>Weiter</button></div>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),W=6,H=7,DX=[0,1,0,-1],DY=[-1,0,1,0],HUE=['var(--y)','var(--p)','var(--b)'],CN=['Gelb','Rosa','Blau'],LEVELS=30;
+// Zelle: {k:'m' Spiegel | 's' Halbglas | 'x' Stein | 'f' Blume}, Stellung 0 = "/", 1 = "\"
+function trace(P,st,seg){const lit=new Uint8Array(W*H);
+ P.src.forEach((q,ci)=>{const seen=new Set(),todo=[[q.x,q.y,q.d]];
+  while(todo.length){let [x,y,d]=todo.pop();
+   for(;;){const nx=x+DX[d],ny=y+DY[d],id=(y+1)*320+(x+1)*4+d;if(seen.has(id))break;seen.add(id);
+    const out=nx<0||ny<0||nx>=W||ny>=H;if(seg)seg.push([ci,x,y,out?x+DX[d]*.5:nx,out?y+DY[d]*.5:ny,d]);if(out)break;
+    x=nx;y=ny;const i=y*W+x,o=P.c[i];if(o&&o.k==='x')break;lit[i]|=1<<ci;
+    if(o&&(o.k==='m'||o.k==='s')){const e=(st>>o.n)&1?3-d:d^1;if(o.k==='s')todo.push([x,y,e]);else d=e}}}});
+ return lit}
+const solved=(P,st)=>{const l=trace(P,st);return P.fl.every(([i,m])=>l[i]===m)};
+const bits=n=>{let c=0;for(;n;n&=n-1)c++;return c};
+function make(seed,o){
+ let s=(seed*48271+11)%2147483647;const R=n=>(s=(s*48271)%2147483647)%n;let best,bs=-1e9;
+ for(let a=0,ok=0;a<1500&&ok<26;a++){
+  const P={src:[],c:Array(W*H).fill(null),fl:[],n:o.m+o.s};
+  while(P.src.length<o.c){const d=R(4),q=d%2?{x:d===1?-1:W,y:R(H),d}:{x:R(W),y:d===2?-1:H,d};if(!P.src.some(e=>Math.abs(e.x-q.x)+Math.abs(e.y-q.y)<2))P.src.push(q)}
+  let sol=0,n=0;
+  for(;n<P.n;n++){const l=trace(P,sol),f=[];l.forEach((m,i)=>{if(m&&!P.c[i])f.push(i)});if(!f.length)break;P.c[f[R(f.length)]]={k:n<o.s?'s':'m',n};sol|=R(2)<<n}
+  if(n<P.n)continue;
+  const l=trace(P,sol);if(P.c.some((e,i)=>e&&!l[i]))continue;
+  const f=[];l.forEach((m,i)=>{if(m&&!P.c[i])f.push(i)});
+  const mix=f.filter(i=>bits(l[i])>1);let need=0;
+  if(o.mix&&!mix.length)continue;
+  const add=i=>{P.c[i]={k:'f'};P.fl.push([i,l[i]]);need|=l[i]};
+  for(let i=0;i<o.mix&&mix.length;i++)add(mix.splice(R(mix.length),1)[0]);
+  for(let g=0;g<60&&P.fl.length<o.f;g++){const i=f[R(f.length)];if(P.c[i]||P.fl.some(([j])=>Math.abs(j%W-i%W)+Math.abs((j/W|0)-(i/W|0))<2))continue;if(need!==(1<<o.c)-1&&!(l[i]&~need))continue;add(i)}
+  if(P.fl.length<o.f||need!==(1<<o.c)-1)continue;
+  for(let i=0,g=0;i<o.x&&g<40;g++){const j=R(W*H);if(!P.c[j]&&!l[j]){P.c[j]={k:'x'};i++}}
+  ok++;const sols=[];for(let t=0;t<1<<P.n;t++)if(solved(P,t))sols.push(t);
+  let st=0,di=0;for(let t=0;t<80;t++){const q=R(1<<P.n),e=Math.min(...sols.map(v=>bits(v^q)));if(e>di&&e<=o.d){di=e;st=q}}
+  const sc=di*3-sols.length*2;if(di&&sc>bs){bs=sc;P.sols=sols;P.st0=st;P.par=di;best=P}
+ }
+ return best}
+const opt=l=>l<=2?{m:2+l,s:0,x:2,c:1,f:2,mix:0,d:2+l}:l<=6?{m:5,s:0,x:3,c:2,f:3,mix:0,d:4}:l<=11?{m:6,s:0,x:3,c:2,f:3,mix:1,d:5}:l<=16?{m:5,s:1,x:3,c:2,f:4,mix:1,d:5}:l<=23?{m:7,s:1,x:3,c:3,f:5,mix:1,d:6}:{m:7,s:2,x:2,c:3,f:5,mix:2,d:7};
+const pad=n=>String(n).padStart(2,'0'),dkey=d=>`D${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const now=()=>new Date();
+function build(id){if(id[0]==='L'){const l=+id.slice(1);return make(1000+l*77,opt(l))}
+ const [y,m,d]=id.slice(1).split('-').map(Number),w=new Date(y,m-1,d).getDay();return make(y*400+m*32+d,opt([28,8,10,14,16,20,24][w]))}
+let db={done:{},lvl:1},id,P,st,hist,won,ac,snd=true,lastLit=new Set();
+try{db={...db,...JSON.parse(localStorage.getItem('lg-1')||'{}')};snd=db.snd!==false}catch{}
+const save=()=>{try{db.cur={id,st,hist};db.snd=snd;localStorage.setItem('lg-1',JSON.stringify(db))}catch{}};
+function tone(h,t0=0,v=.07,d=.5){if(!snd||!ac)return;const o=ac.createOscillator(),q=ac.createGain(),t=ac.currentTime+t0;o.type='triangle';o.frequency.value=h;q.gain.setValueAtTime(v,t);q.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(q).connect(ac.destination);o.start(t);o.stop(t+d)}
+function audio(){try{ac??=new (window.AudioContext||window.webkitAudioContext)();if(ac.state!=='running')ac.resume().catch(()=>{})}catch{}}
+function flower(m){const cs=[0,1,2].filter(i=>m>>i&1),n=cs.length===1?[10,5,6][cs[0]]:cs.length*4;let h='';
+ for(let i=0;i<n;i++){const c=cs[i%cs.length],a=i*360/n,shape=c===0?'M0 0C-.09-.14-.07-.36 0-.42C.07-.36.09-.14 0 0':c===1?'M0 0C-.24-.12-.2-.42 0-.36C.2-.42.24-.12 0 0':'M0 0L-.13-.2L0-.44L.13-.2Z';h+=`<path d="${shape}" transform="rotate(${a})" fill="${HUE[c]}" stroke="#38243a" stroke-width=".018"/>`}
+ return `<path d="M0 .1Q.05.3 0 .47M.02.34Q.2.2.3.3Q.16.44.02.38M.01.4Q-.18.24-.29.34Q-.15.47.01.44" fill="#5fae5a" stroke="#5fae5a" stroke-width=".04"/><circle class="halo" r=".5" fill="${HUE[cs[0]]}"/><g class="pet">${h}<circle r=".115" fill="${m===1?'#7a4326':'#fff3c4'}"/><circle cx=".025" cy=".025" r=".07" fill="${m===1?'#5b2f1c':'#f0b93a'}"/></g>`}
+function board(){
+ let h=`<rect x="-.68" y="-.68" width="7.36" height="8.36" rx=".4" fill="#0f3326"/><rect x="-.1" y="-.1" width="6.2" height="7.2" rx=".2" fill="#b5673f"/><rect x="-.1" y="-.1" width="6.2" height=".07" rx=".03" fill="#e09a68"/><rect width="6" height="7" rx=".12" fill="#2b1a2e"/>`;
+ for(let i=0;i<W*H;i++){const x=i%W,y=i/W|0;h+=`<rect x="${x+.03}" y="${y+.03}" width=".94" height=".94" rx=".12" fill="${(x+y)%2?'#38243a':'#402a42'}"/>`;if((i*7)%5<2)h+=`<circle cx="${x+.2+(i*13%7)/12}" cy="${y+.75}" r=".025" fill="#5c405b"/>`}
+ h+='<g id="beams"></g>';
+ P.src.forEach((q,c)=>{h+=`<g transform="translate(${q.x+.5+DX[q.d]*.13} ${q.y+.5+DY[q.d]*.13}) rotate(${q.d*90})"><circle r=".27" fill="${HUE[c]}" opacity=".35"/><path d="M-.2.2V-.05L-.13-.2H.13L.2-.05V.2Z" fill="#d79a4b"/><path d="M.05.2V-.2H.13L.2-.05V.2Z" fill="#a86c31"/><circle r=".11" cy="-.03" fill="${HUE[c]}" stroke="#fff6d8" stroke-width=".03"/></g>`});
+ P.c.forEach((o,i)=>{if(!o)return;const T=`transform="translate(${i%W+.5} ${(i/W|0)+.5})"`;
+  if(o.k==='x')h+=`<g ${T}><ellipse cy=".25" rx=".38" ry=".12" fill="#1f1222"/><path d="M-.36.24C-.42-.06-.2-.3.02-.29C.28-.28.4 0 .36.24C.2.32-.2.32-.36.24" fill="#93a096"/><path d="M.06-.29C.3-.26.4 0 .36.24C.28.29.12.3 0 .3C.2.14.2-.1.06-.29" fill="#6b7a72"/><path d="M-.3.02C-.25-.16-.1-.24 0-.29C-.2-.31-.38-.1-.37.1Z" fill="#6faa5c"/></g>`;
+  else if(o.k==='f'){const m=P.fl.find(e=>e[0]===i)[1];h+=`<g ${T}><g class="f" id="f${i}">${flower(m)}</g></g>`}
+  else h+=`<g ${T}><g class="t" id="t${o.n}" data-n="${o.n}" role="button" tabindex="0"><rect x="-.5" y="-.5" width="1" height="1" fill="transparent"/><circle r=".4" fill="#1f1222" opacity=".55"/><circle r=".4" fill="none" stroke="#d79a4b" stroke-width=".035" ${o.k==='s'?'stroke-dasharray=".1 .08"':''}/><g class="r"><g class="pane">${o.k==='m'?'<rect x="-.38" y="-.065" width=".76" height=".13" rx=".05" fill="#dff3f2"/><rect x="-.38" y=".0" width=".76" height=".065" rx=".03" fill="#8fb9c0"/>':'<rect x="-.38" y="-.075" width=".76" height=".15" rx=".05" fill="#9fe3d6" opacity=".55"/><path d="M-.3 0H-.16M-.07 0H.07M.16 0H.3" stroke="#fff" stroke-width=".05"/>'}<circle cx="-.38" r=".07" fill="#d79a4b"/><circle cx=".38" r=".07" fill="#d79a4b"/></g></g></g></g>`});
+ $('s').innerHTML=h;
+}
+function draw(first){
+ const seg=[],lit=trace(P,st,seg);
+ $('beams').innerHTML=[.2,.07,.022].map((w,k)=>seg.map(([c,x,y,u,v,d])=>{const o=(c-(P.src.length-1)/2)*.09,ox=d%2?0:o,oy=d%2?o:0;return `<path d="M${x+.5+ox} ${y+.5+oy}L${u+.5+ox} ${v+.5+oy}" stroke="${k===2?'#fff':HUE[c]}" stroke-width="${w}" opacity="${k?1:.2}" stroke-linecap="round"/>`}).join('')).join('');
+ for(let n=0;n<P.n;n++){const e=$('t'+n),b=st>>n&1,o=P.c.find(q=>q&&q.n===n);e.querySelector('.r').style.transform=`rotate(${b?45:-45}deg)`;e.setAttribute('aria-label',`${o.k==='m'?'Spiegel':'Halbglas'}, geneigt nach ${b?'links':'rechts'} oben, drehen`)}
+ const cur=new Set();for(const [i,m] of P.fl){const on=lit[i]===m;$('f'+i).classList.toggle('on',on);if(on){cur.add(i);if(!first&&!lastLit.has(i))tone(440*[1,1.25,1.5,1.875,2][cur.size-1]||660)}}lastLit=cur;
+ const w=cur.size===P.fl.length;
+ if(w&&!won){won=true;const n=hist.length;if(!(db.done[id]<=n))db.done[id]=n;if(!first)[523,659,784,1047].forEach((q,i)=>tone(q,.15+i*.12,.08,.9))}
+ $('s').classList.toggle('win',won);ui(cur.size);
+}
+function streak(){let n=0,d=now();if(!(dkey(d) in db.done))d.setDate(d.getDate()-1);while(dkey(d) in db.done){n++;d.setDate(d.getDate()-1)}return n}
+function ui(c){
+ const L=id[0]==='L',l=+id.slice(1),n=hist.length;
+ $('day').setAttribute('aria-pressed',!L);$('lev').setAttribute('aria-pressed',L);
+ $('prev').hidden=$('fwd').hidden=!L;$('prev').disabled=l<=1;$('fwd').disabled=l>=LEVELS;
+ const [y,m,d]=id.slice(1).split('-').map(Number);
+ $('name').textContent=L?`Level ${l} von ${LEVELS}${id in db.done?' · gelöst':''}`:'Rätsel vom '+new Date(y,m-1,d).toLocaleDateString('de-DE',{day:'numeric',month:'long'});
+ const k=streak();
+ $('msg').textContent=won?(n<=P.par?`Alles blüht! Perfekt gelöst in ${n} Zügen.`:`Alles blüht! ${n} Züge, möglich sind ${P.par}.`)+(L?'':k>1?` ${k} Tage in Folge.`:' Morgen wächst ein neues Rätsel.')
+  :n?`${c} von ${P.fl.length} Blumen blühen · Zug ${n}, möglich sind ${P.par}`
+  :L&&l<3?'Tippe auf die Spiegel, um sie zu drehen. Lenke das Licht zu den Blumen.'
+  :L&&l<7?'Jede Blume braucht Licht in der Farbe ihrer Blüten. Licht scheint durch Blumen hindurch.'
+  :L&&l<12?'Zweifarbige Blumen brauchen beide Farben gleichzeitig.'
+  :'Halbglas teilt den Strahl. Blumen blühen nur in genau ihren Farben.';
+ $('undo').disabled=!n||won;$('tip').disabled=won;$('snd').textContent=snd?'Ton an':'Ton aus';
+ $('next').hidden=!won||(L&&l>=LEVELS);$('next').textContent=L?'Weiter':'Zu den Leveln';$('undo').hidden=$('tip').hidden=won;
+}
+function open(i,s){id=i;P=build(id);won=false;lastLit=new Set();const ok=s&&s.id===id&&Array.isArray(s.hist);st=ok?s.st:P.st0;hist=ok?s.hist:[];if(id[0]==='L')db.lvl=+id.slice(1);board();draw(true);save()}
+function turn(n){if(won)return;audio();st^=1<<n;hist.push(n);tone(210,0,.04,.12);draw();save()}
+function tip(){if(won)return;const t=P.sols.reduce((a,b)=>bits(b^st)<bits(a^st)?b:a),x=t^st;let n=0;while(!(x>>n&1))n++;turn(n);const e=$('t'+n);e.classList.add('tip');setTimeout(()=>e.classList.remove('tip'),2000)}
+function start(d){
+ $('leaves').innerHTML=[[0,60,40,1.5],[400,30,150,1.7],[-10,330,75,1.3],[410,380,-70,1.4],[10,690,30,1.9],[390,690,-35,2],[200,715,0,1.2],[130,-10,170,1.1]].map(([x,y,r,s],i)=>`<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})">${[-50,-18,16,48].map((a,j)=>`<g transform="rotate(${a})"><path d="M0 0C-24-28-20-74 0-104C20-74 24-28 0 0" fill="${(i+j)%2?'#1f5a44':'#26694f'}"/><path d="M0 0C24-28 20-74 0-104Z" fill="#1b4f3c"/></g>`).join('')}</g>`).join('');
+ const s=d&&d.id?d:db.cur,t=dkey(now());
+ open(s&&s.id&&(s.id===t||(s.id[0]==='L'&&+s.id.slice(1)<=LEVELS))?s.id:'L'+db.lvl,s);
+ const hit=e=>e.target.closest('.t');
+ $('s').addEventListener('click',e=>{const q=hit(e);if(q)turn(+q.dataset.n)});
+ $('s').addEventListener('keydown',e=>{const q=hit(e);if(q&&(e.key==='Enter'||e.key===' ')){e.preventDefault();turn(+q.dataset.n)}});
+ $('day').onclick=()=>{const k=dkey(now());if(id!==k)open(k)};$('lev').onclick=()=>{if(id[0]!=='L')open('L'+db.lvl)};
+ $('prev').onclick=()=>open('L'+(+id.slice(1)-1));$('fwd').onclick=()=>open('L'+(+id.slice(1)+1));
+ $('next').onclick=()=>open(id[0]==='L'?'L'+(+id.slice(1)+1):'L'+db.lvl);
+ $('undo').onclick=()=>{if(hist.length&&!won){st^=1<<hist.pop();draw();save()}};
+ $('re').onclick=()=>open(id);$('tip').onclick=tip;$('snd').onclick=()=>{snd=!snd;audio();save();$('snd').textContent=snd?'Ton an':'Ton aus'};
+}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({id,st,hist}));
+if(hot?.ready)hot.ready(start);else start(hot?.data);
+}
+</script></body></html>
